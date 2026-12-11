@@ -1,8 +1,8 @@
 {
-  "source_commit": "82b45d5966f758363672cde4a742f8a768d6c41e",
+  "source_commit": "3635b0a67effae655d24b18b8aba9d3546e6ac3f",
   "files": {
     "ios/Sources/CloudBackupWriter.swift": "84437d9fefbc5ba337bb863f19fffbce1209f6e46a433d52a85bde239f79c23d",
-    "ios/Sources/Editors.swift": "6e21665d3cc8448f28843827ff5f8eced91866b8dc66019da3ad6384a921f7ef",
+    "ios/Sources/Editors.swift": "3c1a49a0248ed3ad240284bf7873ba9a532fd81f7f3fae55498a4e9addba1684",
     "ios/Sources/FitnessTrackerApp.swift": "27c32d36eb1a3178318e10f1ac37511d51e0c4a8a34a00772ede4b60317f67c2",
     "ios/Sources/ImportPreview.swift": "2cb3c039cc35ea13527cba8f99bbfb1074176e1e7c413151944068576bb4c2b1",
     "ios/Sources/InputRules.swift": "f963277af0d90ec09f9ad7bdde95ef32694e5b5fb798a5379da45d0bbcc69f6f",

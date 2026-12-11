@@ -15,7 +15,7 @@ struct SetEditor: Identifiable {
     let session: UUID
     let set: TrainingSet
     let revision: UInt64
-    var id: UUID { set.id }
+    var id: UUID { self.set.id }
 }
 struct SetEditView: View {
     @EnvironmentObject private var store: TrackerStore
