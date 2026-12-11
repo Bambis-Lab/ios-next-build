@@ -1,18 +1,4 @@
-Failed to create stream fd: Operation not permitted
-Failed to create stream fd: Operation not permitted
-Failed to create stream fd: Operation not permitted
-.DS_Store
-.build-dependencies/
-DerivedData/
+*.xcodeproj/
+*.ipa
 build/
-*.xcuserstate
-xcuserdata/
-.swiftpm/
-*.mobileprovision
-*.p12
-*.cer
-*.key
-__pycache__/
-*.py[cod]
-Backend/admin-state/
-.venv-commander-live/
+DerivedData/

@@ -1,0 +1,116 @@
+name: Fitness Tracker 0.1.0 Build 1 — unsigned TEST only
+on:
+  push:
+    branches: [build/fitness-tracker-010-b1]
+  pull_request:
+    branches: [build/fitness-tracker-010-base]
+    types: [opened, synchronize, reopened]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: fitness-tracker-010-b1
+  cancel-in-progress: false
+jobs:
+  unsigned:
+    if: github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'build/fitness-tracker-010-b1')
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Validate exact sanitized source
+        run: |
+          python3 - <<'PY'
+          import hashlib,json,pathlib,subprocess
+          m=json.loads(pathlib.Path("source-manifest.json").read_text())
+          paths=set(subprocess.check_output(["git","ls-files"],text=True).splitlines())
+          assert paths==set(m["files"])|{"source-manifest.json",".github/workflows/fitness-tracker-unsigned.yml",".gitignore"}
+          for path, digest in m["files"].items():
+              assert hashlib.sha256(pathlib.Path(path).read_bytes()).hexdigest()==digest, path
+          print("SOURCE_ALLOWLIST=PASS")
+          PY
+      - name: Select Xcode 27 and generate project
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$(xcrun --sdk iphoneos --show-sdk-version | cut -d. -f1)" != 27 ]]; then
+            selected=""
+            for app in /Applications/Xcode_27.0.app /Applications/Xcode_27.0.0.app /Applications/Xcode_27.app; do
+              if [[ -d "$app" ]]; then selected="$app/Contents/Developer"; break; fi
+            done
+            test -n "$selected"
+            export DEVELOPER_DIR="$selected"
+            printf 'DEVELOPER_DIR=%s\n' "$selected" >> "$GITHUB_ENV"
+          fi
+          xcodebuild -version
+          test "$(xcrun --sdk iphoneos --show-sdk-version | cut -d. -f1)" = 27
+          if ! command -v xcodegen >/dev/null 2>&1; then HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen; fi
+          xcodegen --version
+          (cd ios && xcodegen generate --spec project.yml)
+      - name: Compile unsigned ARM64 iPhoneOS application
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/ft-evidence"
+          xcodebuild build -project ios/FitnessTracker.xcodeproj -scheme FitnessTracker -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/ft-derived" ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" 2>&1 | tee "$RUNNER_TEMP/ft-evidence/build.log"
+      - name: Verify iPhoneOS binary and package unsigned IPA
+        shell: bash
+        run: |
+          set -euo pipefail
+          APP="$RUNNER_TEMP/ft-derived/Build/Products/Release-iphoneos/FitnessTracker.app"
+          OUT="$RUNNER_TEMP/ft-evidence"
+          export APP OUT
+          test -x "$APP/FitnessTracker"
+          test "$(xcrun lipo -archs "$APP/FitnessTracker")" = arm64
+          xcrun vtool -show-build "$APP/FitnessTracker" | tee "$OUT/platform.txt"
+          grep -Eq '^[[:space:]]*platform[[:space:]]+IOS$' "$OUT/platform.txt"
+          test ! -e "$APP/embedded.mobileprovision"
+          test ! -e "$APP/_CodeSignature"
+          python3 - <<'PY'
+          import pathlib,plistlib,os
+          app=pathlib.Path(os.environ["APP"])
+          p=plistlib.loads((app/"Info.plist").read_bytes())
+          assert p["CFBundleIdentifier"]=="de.bambislab.fitnesstracker"
+          assert p["CFBundleShortVersionString"]=="0.1.0" and p["CFBundleVersion"]=="1"
+          assert p["CFBundleSupportedPlatforms"]==["iPhoneOS"]
+          assert not list(app.rglob("*.appex"))
+          PY
+          # Linker may emit an ad-hoc signature even with Xcode signing disabled.
+          if codesign -d "$APP/FitnessTracker" >/dev/null 2>&1; then codesign --remove-signature "$APP/FitnessTracker"; fi
+          if codesign -d "$APP/FitnessTracker" >/dev/null 2>&1; then exit 1; fi
+          STAGE="$(mktemp -d "$RUNNER_TEMP/ft-stage.XXXXXX")"
+          mkdir "$STAGE/Payload"
+          ditto "$APP" "$STAGE/Payload/FitnessTracker.app"
+          IPA=FitnessTracker-0.1.0-build1-UNSIGNED-TEST-ONLY.ipa
+          (cd "$STAGE" && zip -qry "$OUT/$IPA" Payload)
+          unzip -t "$OUT/$IPA" >/dev/null
+          (cd "$OUT" && shasum -a 256 "$IPA" > SHA256SUMS.txt && shasum -a 256 -c SHA256SUMS.txt)
+          python3 - <<'PY'
+          import json,os,pathlib,hashlib,subprocess
+          out=pathlib.Path(os.environ["OUT"]); p=next(out.glob("*.ipa"))
+          m=json.loads(pathlib.Path("source-manifest.json").read_text())
+          report={"source_commit":m["source_commit"],"mirror_commit":subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip(),"run_id":os.environ["GITHUB_RUN_ID"],"run_attempt":os.environ["GITHUB_RUN_ATTEMPT"],"bundle_id":"de.bambislab.fitnesstracker","version":"0.1.0","build":"1","arch":"arm64","platform":"iPhoneOS","sha256":hashlib.sha256(p.read_bytes()).hexdigest(),"size":p.stat().st_size,"status":"UNSIGNED_TEST_ONLY_NOT_RELEASED","native_tests":"NOT_RUN","device_install_verified":False}
+          (out/"TEST-ONLY.json").write_text(json.dumps(report,indent=2)+"\n")
+          PY
+      - name: Upload unsigned test IPA
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: FitnessTracker-0.1.0-build1-UNSIGNED-TEST-ONLY
+          path: |
+            ${{ runner.temp }}/ft-evidence/*.ipa
+            ${{ runner.temp }}/ft-evidence/SHA256SUMS.txt
+            ${{ runner.temp }}/ft-evidence/TEST-ONLY.json
+            ${{ runner.temp }}/ft-evidence/platform.txt
+          retention-days: 14
+          if-no-files-found: error
+      - name: Upload compiler diagnostic
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: FitnessTracker-build-log
+          path: ${{ runner.temp }}/ft-evidence/build.log
+          retention-days: 14
+          if-no-files-found: ignore
