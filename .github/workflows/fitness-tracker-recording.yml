@@ -1,7 +1,7 @@
-name: Fitness Tracker — bounded real iPhone Simulator recording
+name: Fitness Tracker — UI01–UI05 regression recording
 on:
   push:
-    branches: [acceptance/fitness-tracker-010-b1-recording]
+    branches: [acceptance/fitness-tracker-ui01-ui05]
 permissions:
   contents: read
 jobs:
@@ -12,7 +12,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - name: Verify unchanged candidate sources
+      - name: Verify exact source allowlist
         shell: bash
         run: |
           set -euo pipefail
@@ -21,6 +21,7 @@ jobs:
           m=json.loads(pathlib.Path("source-manifest.json").read_text())
           for p,h in m["files"].items():
               assert hashlib.sha256(pathlib.Path(p).read_bytes()).hexdigest()==h,p
+          print("SOURCE_COMMIT="+m["source_commit"])
           print("SOURCE_ALLOWLIST=PASS")
           PY
       - name: Select Xcode and resolve iPhone simulator
@@ -61,33 +62,17 @@ jobs:
           subprocess.run(["xcrun","simctl","bootstatus",device,"-b"],timeout=240,check=True)
           PY
           xcrun simctl status_bar "$DEVICE" override --time "9:41" --dataNetwork wifi --wifiMode active --wifiBars 3 --batteryState charged --batteryLevel 100 || true
-      - name: Launch app and capture bounded real simulator video
+      - name: Record actual simulator during automated walkthrough
         shell: bash
         run: |
           set -euo pipefail
           OUT="$RUNNER_TEMP/ft-recording"
-          APP="$RUNNER_TEMP/ft-sim/Build/Products/Debug-iphonesimulator/FitnessTracker.app"
-          test -d "$APP"
-          xcrun simctl install "$DEVICE" "$APP"
-          xcrun simctl launch "$DEVICE" de.bambislab.fitnesstracker
-          sleep 3
-          xcrun simctl io "$DEVICE" screenshot "$OUT/FitnessTracker-Simulator.png"
-          python3 - <<'PY'
-          import os,signal,subprocess,time,pathlib
-          out=pathlib.Path(os.environ["RUNNER_TEMP"])/"ft-recording"
-          target=out/"FitnessTracker-Simulator-Walkthrough.mp4"
-          with (out/"recorder.log").open("w") as log:
-              p=subprocess.Popen(["xcrun","simctl","io",os.environ["DEVICE"],"recordVideo","--codec=h264","--force",str(target)],stdout=log,stderr=subprocess.STDOUT,start_new_session=True)
-              try:
-                  time.sleep(20)
-              finally:
-                  if p.poll() is None: p.send_signal(signal.SIGINT)
-                  try: p.wait(timeout=30)
-                  except subprocess.TimeoutExpired:
-                      p.terminate()
-                      p.wait(timeout=10)
-          assert target.stat().st_size>10000, "recording absent or too small"
-          PY
+          xcrun simctl io "$DEVICE" recordVideo --codec=h264 --force "$OUT/FitnessTracker-Simulator-Walkthrough.mp4" > "$OUT/recorder.log" 2>&1 &
+          REC=$!
+          finish() { kill -INT "$REC" 2>/dev/null || true; wait "$REC" || true; }
+          trap finish EXIT
+          sleep 2
+          xcodebuild test-without-building -collect-test-diagnostics never -project ios/FitnessTracker.xcodeproj -scheme FitnessTracker -destination "id=$DEVICE" -parallel-testing-enabled NO -disable-concurrent-destination-testing -derivedDataPath "$RUNNER_TEMP/ft-sim" -resultBundlePath "$OUT/Walkthrough.xcresult" -only-testing:FitnessTrackerUITests/FitnessTrackerRecordingTests/testRecordedWalkthrough CODE_SIGNING_ALLOWED=NO 2>&1 | tee "$OUT/walkthrough.log"
       - name: Verify recording
         if: always()
         shell: bash
@@ -105,7 +90,6 @@ jobs:
           path: |
             ${{ runner.temp }}/ft-recording/FitnessTracker-Simulator-Walkthrough.mp4
             ${{ runner.temp }}/ft-recording/VIDEO-SHA256.txt
-            ${{ runner.temp }}/ft-recording/FitnessTracker-Simulator.png
           if-no-files-found: error
           retention-days: 14
       - name: Upload simulator evidence

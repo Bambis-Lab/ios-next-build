@@ -53,6 +53,8 @@ struct TrainingView: View {
     @State private var kind = SetKind.working
     @State private var planID: UUID?
     @State private var edit: SetEditor?
+    private enum InputField: Hashable { case weight, reps, note }
+    @FocusState private var inputFocus: InputField?
     @State private var deleteID: UUID?
     private var exercises: [Exercise] { store.snapshot.exercises.filter { !$0.archived } }
     var body: some View {
@@ -81,12 +83,15 @@ struct TrainingView: View {
                 Picker("Übung", selection: $exerciseID) {
                     Text("Auswählen").tag(UUID?.none)
                     ForEach(exercises) { Text($0.name).tag(Optional($0.id)) }
+                }.accessibilityIdentifier("trainingExercisePicker")
+                VStack(alignment: .leading) {
+                    TextField("Gewicht (kg, optional)", text: $weight).keyboardType(.decimalPad).accessibilityIdentifier("setWeight").focused($inputFocus, equals: .weight)
+                    if !weight.isEmpty && InputRules.decimal(weight) == nil { Text("Ungültige Zahl").foregroundStyle(.secondary).accessibilityLabel("Ungültige Zahl für Gewicht (kg, optional)") }
                 }
-                DecimalEntry(title: "Gewicht (kg, optional)", identifier: "setWeight", value: $weight)
-                TextField("Wiederholungen", text: $reps).keyboardType(.numberPad).accessibilityIdentifier("setReps")
+                TextField("Wiederholungen", text: $reps).keyboardType(.numberPad).accessibilityIdentifier("setReps").focused($inputFocus, equals: .reps)
                 if !reps.isEmpty && InputRules.repetitions(reps) == nil { Text("Wiederholungen: 1–999").foregroundStyle(.secondary) }
                 Picker("Satzart", selection: $kind) { Text("Arbeit").tag(SetKind.working); Text("Aufwärmen").tag(SetKind.warmup) }
-                TextField("Notiz (optional)", text: $note)
+                TextField("Notiz (optional)", text: $note).focused($inputFocus, equals: .note).submitLabel(.done).onSubmit { inputFocus = nil }
                 Button("Satz speichern") {
                     guard let sessionID = activeID, let ex = exerciseID, let r = InputRules.repetitions(reps),
                           weight.isEmpty || InputRules.decimal(weight) != nil else { return }
@@ -94,7 +99,7 @@ struct TrainingView: View {
                     if store.update({ snapshot in
                         guard let idx = snapshot.sessions.firstIndex(where: { $0.id == sessionID }) else { throw TrackerError.invalid }
                         snapshot.sessions[idx].sets.append(set)
-                    }) { reps = ""; weight = ""; note = "" }
+                    }) { reps = ""; weight = ""; note = ""; inputFocus = nil }
                 }.disabled(activeID == nil || !exercises.contains(where: { $0.id == exerciseID }) || InputRules.repetitions(reps) == nil || (!weight.isEmpty && InputRules.decimal(weight) == nil))
             }
             if let session = store.snapshot.sessions.first(where: { $0.id == activeID }) {
@@ -111,6 +116,7 @@ struct TrainingView: View {
                 }
             }
         }.navigationTitle("Training")
+        .toolbar { ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("Fertig") { inputFocus = nil }.accessibilityIdentifier("trainingKeyboardDone") } }
         .sheet(item: $edit) { value in SetEditView(editor: value).environmentObject(store) }
         .confirmationDialog("Satz wirklich löschen?", isPresented: Binding(get: { deleteID != nil }, set: { if !$0 { deleteID = nil } })) {
             Button("Löschen", role: .destructive) {
@@ -128,14 +134,25 @@ struct PlansView: View {
     @State private var planName = ""
     @State private var selected = Set<UUID>()
     @State private var editingPlan: TrainingPlan?
+    private enum Field: Hashable { case exercise, plan }
+    @FocusState private var focusedField: Field?
+
+    private func addExercise() {
+        let value = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty else { return }
+        if store.update({ $0.exercises.append(Exercise(name: value)) }) {
+            name = ""
+            focusedField = nil
+        }
+    }
     var body: some View {
         Form {
             Section("Übungen") {
                 TextField("Neue Übung", text: $name)
-                Button("Übung hinzufügen") {
-                    let value = name.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if store.update({ $0.exercises.append(Exercise(name: value)) }) { name = "" }
-                }.disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .focused($focusedField, equals: .exercise)
+                    .submitLabel(.done)
+                    .onSubmit { addExercise() }
+                Button("Übung hinzufügen", action: addExercise).disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 ForEach(store.snapshot.exercises) { e in
                     HStack {
                         Text(e.name)
@@ -148,16 +165,21 @@ struct PlansView: View {
             }
             Section("Trainingsplan") {
                 TextField("Planname", text: $planName)
+                    .focused($focusedField, equals: .plan)
+                    .submitLabel(.done)
+                    .onSubmit { focusedField = nil }
                 ForEach(store.snapshot.exercises.filter { !$0.archived }) { e in
                     Toggle(e.name, isOn: Binding(get: { selected.contains(e.id) }, set: { value in if value { selected.insert(e.id) } else { selected.remove(e.id) } }))
                 }
                 Button("Plan speichern") {
                     let plan = TrainingPlan(name: planName, exerciseIDs: store.snapshot.exercises.filter { selected.contains($0.id) }.map(\.id))
-                    if store.update({ $0.plans.append(plan) }) { planName = ""; selected = [] }
+                    if store.update({ $0.plans.append(plan) }) { planName = ""; selected = []; focusedField = nil }
                 }.disabled(planName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || selected.isEmpty)
                 ForEach(store.snapshot.plans) { plan in Button(plan.name) { editingPlan = plan } }
             }
-        }.navigationTitle("Plan").sheet(item: $editingPlan) { PlanEditView(plan: $0, revision: store.revision).environmentObject(store) }
+        }.navigationTitle("Plan")
+            .toolbar { ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("Fertig") { focusedField = nil }.accessibilityIdentifier("planKeyboardDone") } }
+            .sheet(item: $editingPlan) { PlanEditView(plan: $0, revision: store.revision).environmentObject(store) }
     }
 }
 

@@ -1,9 +1,9 @@
 {
-  "source_commit": "3635b0a67effae655d24b18b8aba9d3546e6ac3f",
+  "source_commit": "d5c0eccca27fe2c6148d6aac1d8363da0b97fc30",
   "files": {
     "ios/Sources/CloudBackupWriter.swift": "84437d9fefbc5ba337bb863f19fffbce1209f6e46a433d52a85bde239f79c23d",
     "ios/Sources/Editors.swift": "3c1a49a0248ed3ad240284bf7873ba9a532fd81f7f3fae55498a4e9addba1684",
-    "ios/Sources/FitnessTrackerApp.swift": "27c32d36eb1a3178318e10f1ac37511d51e0c4a8a34a00772ede4b60317f67c2",
+    "ios/Sources/FitnessTrackerApp.swift": "1c3a6e222821c1d2e773ca9ceb9f8fbcf3cef1e73ee7c6df164f129bda809c35",
     "ios/Sources/ImportPreview.swift": "2cb3c039cc35ea13527cba8f99bbfb1074176e1e7c413151944068576bb4c2b1",
     "ios/Sources/InputRules.swift": "f963277af0d90ec09f9ad7bdde95ef32694e5b5fb798a5379da45d0bbcc69f6f",
     "ios/Sources/LocalCommit.swift": "8daa5c6b7cafaa84ec175b4c34fd1db5e4082453b868c914abab5c3986aecc58",
@@ -14,7 +14,8 @@
     "ios/Tests/InputRulesTests.swift": "fdb684ab8d5345637745a5e3224648fba1167bfa7f78d9dbf879e32a33c04d24",
     "ios/Tests/TrackerModelTests.swift": "48045420d27842300a15deb2c038b1e0287b2ddd9c511280bf99b8c73e7216d8",
     "ios/UITests/FitnessTrackerUITests.swift": "d9837957df51157952f25fdd44dcae4e268ea6150417e4363eed1005fd2860bf",
-    "ios/project.yml": "b66033d90da7972287267832d94e70aa2c87ba8927256d32c17361e39f535ac0"
+    "ios/project.yml": "b66033d90da7972287267832d94e70aa2c87ba8927256d32c17361e39f535ac0",
+    "ios/UITests/FitnessTrackerRecordingTests.swift": "de2581b7de588d8110fce656237fe363f00697b7d640c2b1f88956f114f105af"
   },
   "scope": "sanitized-native-source; unsigned-test-only"
 }
