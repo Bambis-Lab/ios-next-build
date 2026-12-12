@@ -1,0 +1,90 @@
+name: Fitness Tracker — real iPhone Simulator recording
+on:
+  push:
+    branches: [acceptance/fitness-tracker-010-b1-recording]
+permissions:
+  contents: read
+jobs:
+  recording:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Verify unchanged candidate sources
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json,hashlib,pathlib
+          m=json.loads(pathlib.Path("source-manifest.json").read_text())
+          for p,h in m["files"].items():
+              assert hashlib.sha256(pathlib.Path(p).read_bytes()).hexdigest()==h,p
+          print("SOURCE_ALLOWLIST=PASS")
+          PY
+      - name: Select Xcode and boot iPhone simulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$(xcrun --sdk iphonesimulator --show-sdk-version | cut -d. -f1)" != 27 ]]; then
+            for app in /Applications/Xcode_27.0.app /Applications/Xcode_27.0.0.app /Applications/Xcode_27.app; do
+              if [[ -d "$app" ]]; then export DEVELOPER_DIR="$app/Contents/Developer"; break; fi
+            done
+            echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
+          fi
+          xcodebuild -version
+          test "$(xcrun --sdk iphonesimulator --show-sdk-version | cut -d. -f1)" = 27
+          if ! command -v xcodegen >/dev/null 2>&1; then HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen; fi
+          (cd ios && xcodegen generate --spec project.yml)
+          DEVICE="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; devices=[d for k,v in json.load(sys.stdin)["devices"].items() if "iOS-27" in k for d in v if d["isAvailable"] and "iPhone" in d["name"]]; assert devices,"no iOS 27 iPhone"; print(next((d for d in devices if d["name"]=="iPhone 18 Pro Max"),devices[0])["udid"])')"
+          echo "DEVICE=$DEVICE" >> "$GITHUB_ENV"
+          xcrun simctl boot "$DEVICE" || true
+          xcrun simctl bootstatus "$DEVICE" -b
+          xcrun simctl status_bar "$DEVICE" override --time "9:41" --dataNetwork wifi --wifiMode active --wifiBars 3 --batteryState charged --batteryLevel 100 || true
+          mkdir -p "$RUNNER_TEMP/ft-recording"
+      - name: Build simulator app and tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcodebuild build-for-testing -project ios/FitnessTracker.xcodeproj -scheme FitnessTracker -destination "id=$DEVICE" -derivedDataPath "$RUNNER_TEMP/ft-sim" CODE_SIGNING_ALLOWED=NO 2>&1 | tee "$RUNNER_TEMP/ft-recording/build.log"
+      - name: Record actual simulator during automated walkthrough
+        shell: bash
+        run: |
+          set -euo pipefail
+          OUT="$RUNNER_TEMP/ft-recording"
+          xcrun simctl io "$DEVICE" recordVideo --codec=h264 --force "$OUT/FitnessTracker-Simulator-Walkthrough.mp4" > "$OUT/recorder.log" 2>&1 &
+          REC=$!
+          finish() { kill -INT "$REC" 2>/dev/null || true; wait "$REC" || true; }
+          trap finish EXIT
+          sleep 2
+          xcodebuild test-without-building -project ios/FitnessTracker.xcodeproj -scheme FitnessTracker -destination "id=$DEVICE" -parallel-testing-enabled NO -derivedDataPath "$RUNNER_TEMP/ft-sim" -resultBundlePath "$OUT/Walkthrough.xcresult" -only-testing:FitnessTrackerUITests/FitnessTrackerRecordingTests/testRecordedWalkthrough CODE_SIGNING_ALLOWED=NO 2>&1 | tee "$OUT/walkthrough.log"
+      - name: Verify recording
+        if: always()
+        shell: bash
+        run: |
+          OUT="$RUNNER_TEMP/ft-recording"
+          test -s "$OUT/FitnessTracker-Simulator-Walkthrough.mp4"
+          file "$OUT/FitnessTracker-Simulator-Walkthrough.mp4"
+          shasum -a 256 "$OUT/FitnessTracker-Simulator-Walkthrough.mp4" > "$OUT/VIDEO-SHA256.txt"
+          ls -lh "$OUT/FitnessTracker-Simulator-Walkthrough.mp4"
+      - name: Upload real screen recording
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: FitnessTracker-Simulator-Recording
+          path: |
+            ${{ runner.temp }}/ft-recording/FitnessTracker-Simulator-Walkthrough.mp4
+            ${{ runner.temp }}/ft-recording/VIDEO-SHA256.txt
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload simulator evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: FitnessTracker-Simulator-Evidence
+          path: |
+            ${{ runner.temp }}/ft-recording/*.log
+            ${{ runner.temp }}/ft-recording/Walkthrough.xcresult
+          if-no-files-found: ignore
+          retention-days: 14
